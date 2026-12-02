@@ -9,6 +9,7 @@ enum FindingEventType: string
     case Escalated = 'escalated';
     case Acknowledged = 'acknowledged';
     case KnownExploited = 'known_exploited';
+    case ResolutionReviewed = 'resolution_reviewed';
 
     public function getLabel(): string
     {
@@ -18,6 +19,7 @@ enum FindingEventType: string
             self::Escalated => __('Tăng mức'),
             self::Acknowledged => __('Đã đọc'),
             self::KnownExploited => __('CISA KEV ghi nhận bị khai thác'),
+            self::ResolutionReviewed => __('Admin đã xem bản sửa'),
         };
     }
 }

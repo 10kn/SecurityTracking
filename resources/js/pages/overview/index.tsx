@@ -1,8 +1,9 @@
 import { Link, router } from '@inertiajs/react';
-import { CircleAlertIcon, MessageSquareWarningIcon } from 'lucide-react';
+import { CheckIcon, CircleAlertIcon, MessageSquareWarningIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { index as findingsIndex } from '@/actions/App/Http/Controllers/Admin/FindingController';
+import { store as reviewResolutions } from '@/actions/App/Http/Controllers/Admin/FindingResolutionReviewController';
 import { index as incidentsIndex, show as showIncident } from '@/actions/App/Http/Controllers/Admin/IncidentController';
 import { index as servicesIndex } from '@/actions/App/Http/Controllers/Admin/ServiceController';
 import { edit as editTeam, index as teamsIndex } from '@/actions/App/Http/Controllers/Admin/TeamController';
@@ -58,6 +59,20 @@ interface PriorityFinding {
     deadline: { label: string; is_overdue: boolean } | null;
 }
 
+/** An alerted finding that closed by itself, for an admin to confirm. */
+interface FixedFinding {
+    id: number;
+    /** The closing the admin confirms: one that opened and closed again since is not confirmed. */
+    version: number | null;
+    severity: { value: string; label: string };
+    title: string;
+    service: string;
+    team: string;
+    /** What the deployment ran then and runs now, e.g. "4.17.20 → 4.17.21", or that the package is gone. */
+    change: string | null;
+    resolved: string | null;
+}
+
 interface AttentionIncident {
     id: number;
     title: string;
@@ -79,6 +94,7 @@ interface Props {
     coverage: { count: number } | null;
     findings: WorkList<PriorityFinding> | null;
     incidents: WorkList<AttentionIncident> | null;
+    fixed: WorkList<FixedFinding> | null;
 }
 
 const reload = () => router.reload();
@@ -87,7 +103,7 @@ const reload = () => router.reload();
  * The admin home: monitoring problems on top, only when there are some, then where work starts today, then the
  * evidence that "no alert" means checked rather than not known.
  */
-export default function Overview({ checked, sources, delivery, coverage, findings, incidents }: Props) {
+export default function Overview({ checked, sources, delivery, coverage, findings, incidents, fixed }: Props) {
     const t = useTranslation();
 
     return (
@@ -139,6 +155,7 @@ export default function Overview({ checked, sources, delivery, coverage, finding
                     )}
                 />
             </div>
+            <FixedCard fixed={fixed} />
             <Evidence checked={checked} sources={sources} delivery={delivery} />
         </>
     );
@@ -452,17 +469,99 @@ function WorkCard<TItem>({
     );
 }
 
-/** Under 640px the deadline moves next to the badge and the title takes the whole row. */
-function WorkItem({ severity, title, href, sub, aside }: { severity: { value: string; label: string }; title: string; href: string; sub: ReactNode; aside: ReactNode }) {
+/**
+ * "Đã khắc phục": the findings the team was alerted about that closed by themselves after a new scan, for an admin to
+ * confirm ("Đã xem"). Hidden when there is none to confirm; the next ones show once the listed ones are confirmed.
+ */
+function FixedCard({ fixed }: Pick<Props, 'fixed'>) {
+    const t = useTranslation();
+    const [savingIds, setSavingIds] = useState<number[]>([]);
+
+    if (fixed === null) {
+        return (
+            <Card className="mt-6">
+                <CompactEmpty
+                    title={t('Không tải được finding đã khắc phục')}
+                    description={t('Số đếm không được coi là 0. Các phần tải được vẫn hiển thị.')}
+                    action={
+                        <Button variant="secondary" size="sm" onClick={reload}>
+                            {t('Thử lại')}
+                        </Button>
+                    }
+                />
+            </Card>
+        );
+    }
+
+    if (fixed.count === 0) {
+        return null;
+    }
+
+    // Each finding goes with the closing shown, so one that opened and closed again meanwhile is not confirmed.
+    const review = (items: FixedFinding[]) =>
+        router.post(reviewResolutions.url(), { findings: items.map((finding) => ({ id: finding.id, version: finding.version })) }, {
+            preserveScroll: true,
+            onStart: () => setSavingIds(items.map((finding) => finding.id)),
+            onFinish: () => setSavingIds([]),
+        });
+
+    return (
+        <Card className="mt-6 flex flex-col">
+            <CardHeader className="flex-nowrap items-start">
+                <div className="min-w-0">
+                    <h2 className="text-base font-semibold">{t('Đã khắc phục')}</h2>
+                    <p className="mt-px text-sm text-muted-foreground">{t('Finding đã cảnh báo cho team và tự đóng sau lần quét mới. Xác nhận đã xem để ẩn.')}</p>
+                </div>
+                <span className="text-h1 leading-[1.2] font-semibold tabular-nums">{fixed.count}</span>
+            </CardHeader>
+            <ul className="flex-1">
+                {fixed.items.map((finding) => (
+                    <WorkItem
+                        key={finding.id}
+                        severity={finding.severity}
+                        title={finding.title}
+                        sub={[finding.service, finding.team, finding.change].filter(Boolean).join(' · ')}
+                        aside={
+                            <span className="flex items-center gap-3">
+                                {finding.resolved && <Deadline label={t('Đóng :time', { time: finding.resolved })} isOverdue={false} />}
+                                <Button variant="secondary" size="sm" loading={savingIds.includes(finding.id)} disabled={savingIds.length > 0} onClick={() => review([finding])}>
+                                    {t('Đã xem')}
+                                </Button>
+                            </span>
+                        }
+                    />
+                ))}
+            </ul>
+            {(fixed.items.length > 1 || fixed.count > fixed.items.length) && (
+                <CardFooter>
+                    <span>{fixed.count > fixed.items.length && t('+:count finding khác hiện tiếp sau khi xác nhận', { count: fixed.count - fixed.items.length })}</span>
+                    {fixed.items.length > 1 && (
+                        <Button variant="secondary" size="sm" loading={savingIds.length > 1} disabled={savingIds.length > 0} onClick={() => review(fixed.items)}>
+                            <CheckIcon />
+                            {t('Đã xem cả :count', { count: fixed.items.length })}
+                        </Button>
+                    )}
+                </CardFooter>
+            )}
+        </Card>
+    );
+}
+
+/** Under 640px the deadline moves next to the badge and the title takes the whole row. A title without a page is plain text. */
+function WorkItem({ severity, title, href, sub, aside }: { severity: { value: string; label: string }; title: string; href?: string; sub: ReactNode; aside: ReactNode }) {
     return (
         <li className="grid grid-cols-[92px_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 border-b border-border px-5 py-3 last:border-b-0 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:px-3.5">
             <span className="justify-self-start">
                 <SeverityBadge severity={severity} />
             </span>
             <div className="min-w-0 max-sm:col-span-full">
-                <Link href={href} className="font-medium [overflow-wrap:anywhere] hover:underline hover:underline-offset-3">
-                    {title}
-                </Link>
+                {href ? (
+                    <Link href={href} className="font-medium [overflow-wrap:anywhere] hover:underline hover:underline-offset-3">
+                        {title}
+                    </Link>
+                ) : (
+                    <span className="font-medium [overflow-wrap:anywhere]">{title}</span>
+                )}
                 <span className="mt-0.5 block text-sm text-muted-foreground">{sub}</span>
             </div>
             <span className="max-sm:col-start-2 max-sm:row-start-1">{aside}</span>

@@ -1467,5 +1467,19 @@
     "Tin thử từ Security Manager: space này sẽ nhận cảnh báo bảo mật của project :project (team :team).": "Security Manager からのテストメッセージ: このスペースでプロジェクト :project（チーム :team）のセキュリティ通知を受け取ります。",
     "Thêm webhook riêng cho project trước.": "先にプロジェクト専用の Webhook を追加してください。",
     "Thông báo của project sẽ gửi về webhook riêng.": "プロジェクトの通知を専用の Webhook に送信します。",
-    "Thông báo của project sẽ gửi về team.": "プロジェクトの通知をチームに送信します。"
+    "Thông báo của project sẽ gửi về team.": "プロジェクトの通知をチームに送信します。",
+    "Không tải được finding đã khắc phục": "修正済みの検出結果を読み込めませんでした",
+    "Đã khắc phục": "修正済み",
+    "Finding đã cảnh báo cho team và tự đóng sau lần quét mới. Xác nhận đã xem để ẩn.": "チームに通知済みで、新しいスキャンで自動解決した finding です。確認済みにすると非表示になります。",
+    "Đóng :time": ":time に解決",
+    "Đã xem": "確認済み",
+    "+:count finding khác hiện tiếp sau khi xác nhận": "ほか :count 件は確認後に表示されます",
+    "Đã xem cả :count": ":count 件すべて確認済み",
+    "Admin đã xem bản sửa": "管理者が修正を確認",
+    ":count finding đã mở lại rồi đóng lại từ lúc mở trang nên chưa được xác nhận. Xem lại rồi xác nhận.": "ページを開いた後に再オープン・再解決された finding :count 件は確認されていません。内容を見直してから確認してください。",
+    "Đã xác nhận :count finding đã khắc phục.": ":count 件の finding を修正確認済みにしました。",
+    "Không còn trong lockfile": "lockfile に含まれなくなりました",
+    "Không còn ghi nhận runtime": "ランタイムが検出されなくなりました",
+    "Hiện chạy :to": "現在 :to",
+    ":from → :to": ":from → :to"
 }

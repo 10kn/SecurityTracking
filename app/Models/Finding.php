@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['fingerprint', 'team_id', 'deployment_id', 'advisory_id', 'runtime_id', 'component_id', 'rule', 'severity', 'state', 'title', 'group_key', 'context', 'first_seen_at', 'last_seen_at', 'sla_due_at', 'resolved_at', 'accepted_until', 'notified_severity', 'notified_at', 'acknowledged_at', 'acknowledged_by'])]
+#[Fillable(['fingerprint', 'team_id', 'deployment_id', 'advisory_id', 'runtime_id', 'component_id', 'rule', 'severity', 'state', 'title', 'group_key', 'context', 'first_seen_at', 'last_seen_at', 'sla_due_at', 'resolved_at', 'accepted_until', 'notified_severity', 'notified_at', 'acknowledged_at', 'acknowledged_by', 'resolution_reviewed_at', 'resolution_reviewed_by'])]
 class Finding extends Model
 {
     /** @use HasFactory<FindingFactory> */
@@ -45,6 +45,7 @@ class Finding extends Model
             'notified_severity' => Severity::class,
             'notified_at' => 'datetime',
             'acknowledged_at' => 'datetime',
+            'resolution_reviewed_at' => 'datetime',
         ];
     }
 
@@ -84,6 +85,19 @@ class Finding extends Model
             ->whereRaw(self::KNOWN_EXPLOITED_SQL)
             ->orWhere('sla_due_at', '<', now())
             ->orWhere(fn (Builder $query) => $query->whereNull('acknowledged_at')->whereIn('severity', [Severity::Critical, Severity::High])));
+    }
+
+    /**
+     * Findings the team was alerted about that closed by themselves (the next scan no longer found them) and that no
+     * admin confirmed yet: the "Đã khắc phục" list of the Overview.
+     *
+     * @param  Builder<Finding>  $query
+     * @return Builder<Finding>
+     */
+    #[Scope]
+    protected function awaitingResolutionReview(Builder $query): Builder
+    {
+        return $query->where('state', FindingState::Resolved)->whereNotNull('notified_at')->whereNull('resolution_reviewed_at');
     }
 
     /**
@@ -147,6 +161,14 @@ class Finding extends Model
     public function acknowledgedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'acknowledged_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function resolutionReviewedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'resolution_reviewed_by');
     }
 
     /**

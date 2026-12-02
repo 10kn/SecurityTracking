@@ -1,11 +1,13 @@
 <?php
 
 use App\Actions\SyncFindings;
+use App\Enums\Ecosystem;
 use App\Enums\FindingEventType;
 use App\Enums\FindingRule;
 use App\Enums\FindingState;
 use App\Enums\Severity;
 use App\Enums\Technology;
+use App\Models\Component;
 use App\Models\Deployment;
 use App\Models\Finding;
 use App\Models\Runtime;
@@ -83,6 +85,47 @@ it('records an escalation when the severity rises', function () {
         ->and(Finding::sole()->events()->latest('id')->first())
         ->type->toBe(FindingEventType::Escalated)
         ->data->toEqual(['from' => 'high', 'to' => 'critical']);
+});
+
+it('records what the deployment runs now when a package finding closes: the versions left, or none when removed', function (array $versions, ?string $now) {
+    $deployment = Deployment::factory()->create();
+    $data = new FindingData(
+        fingerprint: FindingData::fingerprint(FindingRule::DependencyVulnerable, $deployment->id, 'package:guzzlehttp/guzzle', 'GHSA-1'),
+        rule: FindingRule::DependencyVulnerable,
+        severity: Severity::High,
+        title: 'guzzlehttp/guzzle 7.4.0 có lỗ hổng',
+        groupKey: 'dependency_vulnerable:GHSA-1',
+        context: ['ecosystem' => Ecosystem::Packagist->value, 'package' => 'guzzlehttp/guzzle', 'version' => '7.4.0'],
+    );
+    app(SyncFindings::class)->handle($deployment, [FindingRule::DependencyVulnerable], [$data]);
+
+    foreach ($versions as $version) {
+        Component::factory()->for($deployment)->create(['name' => 'guzzlehttp/guzzle', 'version' => $version]);
+    }
+    Component::factory()->for($deployment)->create(['name' => 'monolog/monolog', 'version' => '3.0.0']);
+    app(SyncFindings::class)->handle($deployment, [FindingRule::DependencyVulnerable], []);
+
+    expect(Finding::sole()->events()->where('type', FindingEventType::Resolved)->sole()->data)->toEqual(['from' => '7.4.0', 'to' => $now]);
+})->with([
+    'upgraded' => [['7.4.5'], '7.4.5'],
+    'upgraded in two lockfiles' => [['7.5.0', '7.4.5'], '7.4.5, 7.5.0'],
+    'removed' => [[], null],
+]);
+
+it('asks an admin to confirm a fix again once the finding reopened', function () {
+    $deployment = Deployment::factory()->create();
+
+    syncEol($deployment, [eolFindingData($deployment)]);
+    syncEol($deployment, []);
+    Finding::sole()->update(['notified_at' => now(), 'resolution_reviewed_at' => now(), 'resolution_reviewed_by' => User::factory()->create()->id]);
+    syncEol($deployment, [eolFindingData($deployment)]);
+
+    expect(Finding::sole())->resolution_reviewed_at->toBeNull()->resolution_reviewed_by->toBeNull();
+
+    Finding::sole()->update(['notified_at' => now()]);
+    syncEol($deployment, []);
+
+    expect(Finding::awaitingResolutionReview()->sole()->id)->toBe(Finding::sole()->id);
 });
 
 it('keeps open the findings the evaluation could not judge', function () {

@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\AdminWebhookController;
 use App\Http\Controllers\Admin\AdminWebhookTestMessageController;
 use App\Http\Controllers\Admin\FindingAcknowledgementController;
 use App\Http\Controllers\Admin\FindingController;
+use App\Http\Controllers\Admin\FindingResolutionReviewController;
 use App\Http\Controllers\Admin\GuideController;
 use App\Http\Controllers\Admin\IncidentAcknowledgementController;
 use App\Http\Controllers\Admin\IncidentController;
@@ -60,6 +61,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         Route::get('findings', [FindingController::class, 'index'])->name('findings.index');
         Route::post('findings/acknowledgements', [FindingAcknowledgementController::class, 'store'])->name('findings.acknowledgements.store');
+        Route::post('findings/resolution-reviews', [FindingResolutionReviewController::class, 'store'])->name('findings.resolution-reviews.store');
 
         Route::get('security-news', [SecurityNewsController::class, 'index'])->name('security-news.index');
         Route::get('security-news/{article}', [SecurityNewsController::class, 'show'])->whereNumber('article')->name('security-news.show');

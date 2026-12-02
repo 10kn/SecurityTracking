@@ -62,9 +62,9 @@ class SyncFindings
                 ->lockForUpdate()
                 ->get()
                 ->reject(fn (Finding $finding): bool => $keepOpen !== null && $keepOpen($finding))
-                ->each(function (Finding $finding): void {
-                    $finding->update(['state' => FindingState::Resolved, 'resolved_at' => now()]);
-                    $finding->events()->create(['type' => FindingEventType::Resolved]);
+                ->each(function (Finding $finding) use ($deployment): void {
+                    $finding->update(['state' => FindingState::Resolved, 'resolved_at' => now(), 'resolution_reviewed_at' => null, 'resolution_reviewed_by' => null]);
+                    $finding->events()->create(['type' => FindingEventType::Resolved, 'data' => $this->resolution($deployment, $finding)]);
                 });
 
             $existing = Finding::whereIn('fingerprint', $wanted->keys())->lockForUpdate()->get()->keyBy('fingerprint');
@@ -193,6 +193,8 @@ class SyncFindings
                 'notified_at' => null,
                 'acknowledged_at' => null,
                 'acknowledged_by' => null,
+                'resolution_reviewed_at' => null,
+                'resolution_reviewed_by' => null,
             ]);
 
             $finding->events()->create(['type' => FindingEventType::Opened, 'data' => ['severity' => $data->severity->value, 'reopened' => true]]);
@@ -231,6 +233,36 @@ class SyncFindings
         }
 
         $this->recordKnownExploited($finding, $data, $newlyKnownExploited);
+    }
+
+    /**
+     * What the deployment runs now in place of what the finding was about, so the admin confirming the fix sees whether
+     * it was upgraded or removed: the versions of the package in its lockfiles, or the version of its runtime. `to` is
+     * null when the package or runtime is no longer there; other rules record nothing.
+     *
+     * @return array{from: string|null, to: string|null}|null
+     */
+    private function resolution(Deployment $deployment, Finding $finding): ?array
+    {
+        $from = is_string($finding->context['version'] ?? null) ? $finding->context['version'] : null;
+
+        if ($finding->rule === FindingRule::DependencyVulnerable) {
+            $versions = $deployment->components()
+                ->where('ecosystem', $finding->context['ecosystem'] ?? null)
+                ->where('name', $finding->context['package'] ?? null)
+                ->pluck('version')
+                ->unique()
+                ->sort(version_compare(...))
+                ->values();
+
+            return ['from' => $from, 'to' => $versions->isEmpty() ? null : $versions->join(', ')];
+        }
+
+        if ($finding->runtime_id !== null) {
+            return ['from' => $from, 'to' => Runtime::whereKey($finding->runtime_id)->value('raw_version')];
+        }
+
+        return null;
     }
 
     /**

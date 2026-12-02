@@ -6,11 +6,14 @@ use App\Actions\ResolveNoticeCves;
 use App\Actions\SyncJpcertNews;
 use App\Actions\SyncKnownExploitedVulnerabilities;
 use App\Enums\Ecosystem;
+use App\Enums\FindingEventType;
+use App\Enums\FindingRule;
 use App\Enums\Severity;
 use App\Enums\Technology;
 use App\Http\Controllers\Controller;
 use App\Models\ChatNotification;
 use App\Models\Finding;
+use App\Models\FindingEvent;
 use App\Models\GitHubRunnerImage;
 use App\Models\Incident;
 use App\Models\RepositoryConnection;
@@ -35,7 +38,8 @@ use Inertia\Response;
 /**
  * The admin home. It answers two questions only: is monitoring silent because of an error (sources over their
  * threshold, Google Chat messages not delivered, services not fully evaluated), and where does work start today
- * (priority findings, incidents needing an admin). Each count opens the filtered list.
+ * (priority findings, incidents needing an admin, and the alerted findings that closed by themselves for an admin to
+ * confirm). Each count opens the filtered list.
  *
  * Each block is read on its own: one that cannot be read is null, which the page shows as such, never as nothing to
  * report, and the others still show. Nothing is guessed from timestamps: whether a source ran is what its heartbeat
@@ -49,6 +53,11 @@ class OverviewController extends Controller
      * Rows each list shows; its count opens the whole filtered list.
      */
     private const int LIST_LIMIT = 3;
+
+    /**
+     * Fixed findings listed for confirmation; the next ones show once these are confirmed.
+     */
+    private const int FIXED_LIMIT = 10;
 
     /**
      * Destinations the Google Chat line names; the others are counted.
@@ -83,6 +92,7 @@ class OverviewController extends Controller
             'coverage' => $this->attempt(fn (): array => ['count' => Service::notFullyEvaluated()->count()]),
             'findings' => $this->attempt(fn (): array => $this->priorityFindings()),
             'incidents' => $this->attempt(fn (): array => $this->incidents()),
+            'fixed' => $this->attempt(fn (): array => $this->fixedFindings()),
         ]);
     }
 
@@ -232,6 +242,65 @@ class OverviewController extends Controller
                 ])
                 ->all(),
         ];
+    }
+
+    /**
+     * The findings the team was alerted about that closed by themselves and no admin confirmed yet (see
+     * Finding::awaitingResolutionReview()), the latest closed first, each with the version to confirm and what the
+     * deployment runs now in its place.
+     *
+     * @return array{count: int, items: list<array<string, mixed>>}
+     */
+    private function fixedFindings(): array
+    {
+        $findings = Finding::awaitingResolutionReview()
+            ->with(['deployment.service', 'team'])
+            ->orderByDesc('resolved_at')
+            ->orderByDesc('id')
+            ->limit(self::FIXED_LIMIT)
+            ->get();
+
+        $closings = FindingEvent::whereIn('finding_id', $findings->modelKeys())
+            ->where('type', FindingEventType::Resolved)
+            ->orderBy('id')
+            ->get()
+            ->keyBy('finding_id');
+
+        return [
+            'count' => Finding::awaitingResolutionReview()->count(),
+            'items' => $findings
+                ->map(fn (Finding $finding): array => [
+                    'id' => $finding->id,
+                    'version' => $closings->get($finding->id)?->id,
+                    'severity' => $this->severity($finding->severity),
+                    'title' => $finding->localizedTitle(),
+                    'service' => $finding->deployment->service->name,
+                    'team' => $finding->team->name,
+                    'change' => $this->change($finding, $closings->get($finding->id)?->data),
+                    'resolved' => LocalTime::format($finding->resolved_at, __('d/m H:i')),
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * What the deployment ran when the finding opened and what it runs now (see SyncFindings::resolution()), e.g.
+     * "4.17.20 → 4.17.21", or that the package or runtime is gone. Null when the closing recorded nothing.
+     *
+     * @param  array<string, mixed>|null  $resolution
+     */
+    private function change(Finding $finding, ?array $resolution): ?string
+    {
+        if ($resolution === null || ! array_key_exists('to', $resolution)) {
+            return null;
+        }
+
+        if ($resolution['to'] === null) {
+            return $finding->rule === FindingRule::DependencyVulnerable ? __('Không còn trong lockfile') : __('Không còn ghi nhận runtime');
+        }
+
+        return $resolution['from'] === null ? __('Hiện chạy :to', ['to' => $resolution['to']]) : __(':from → :to', ['from' => $resolution['from'], 'to' => $resolution['to']]);
     }
 
     /**
