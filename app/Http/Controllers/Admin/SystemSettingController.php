@@ -53,7 +53,7 @@ class SystemSettingController extends Controller
             ]),
             'options' => [
                 'locales' => array_map(fn (Locale $locale): array => ['value' => $locale->value, 'label' => $locale->getLabel()], Locale::cases()),
-                'severities' => array_map(fn (Severity $severity): array => ['value' => $severity->value, 'label' => $severity->getLabel()], [Severity::Critical, Severity::High, Severity::Medium, Severity::Low]),
+                'severities' => array_map(fn (Severity $severity): array => ['value' => $severity->value, 'label' => $severity->getLabel()], Severity::cases()),
                 'timezones' => DateTimeZone::listIdentifiers(),
                 'classifier_models' => $settings->classifierModels(),
                 'classifier_efforts' => SystemSettings::CLASSIFIER_EFFORTS,

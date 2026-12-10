@@ -17,6 +17,7 @@ import { useTranslation } from '@/lib/i18n';
 import type { Option } from '@/types';
 
 interface SettingValues {
+    news_severities: string[];
     alert_locale: string;
     scheduler_heartbeat_url: string | null;
     digest_time: string;
@@ -113,6 +114,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
     const labels: Record<string, string> = {
         admin_webhook: t('Webhook sự cố hệ thống'),
         news_webhook: t('Webhook tin bảo mật'),
+        news_severities: t('Mức độ tin bảo mật gửi cho admin'),
         alert_locale: t('Ngôn ngữ tin nhắn'),
         scheduler_heartbeat_url: t('URL heartbeat'),
         digest_time: t('Giờ gửi'),
@@ -169,7 +171,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
             return dayLabels[value as number] ?? String(value);
         }
 
-        if (name === 'immediate_severities') {
+        if (name === 'immediate_severities' || name === 'news_severities') {
             return (value as string[]).map((severity) => options.severities.find((option) => option.value === severity)?.label ?? severity).join(', ');
         }
 
@@ -204,6 +206,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
     /** The help of a field: what it does, who changed it last, and the .env value with a way back to it. */
     const hint = (name: SettingName, help?: ReactNode) => {
         const change = changed[name];
+        const usesEnvDefault = name !== 'jpcert_tags' && name !== 'news_severities';
 
         return (
             <>
@@ -214,10 +217,10 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
                         {change && !isDefault(name) && <span aria-hidden>·</span>}
                         {!isDefault(name) && (
                             <>
-                                <span>{t(name === 'jpcert_tags' ? 'Mặc định: :value' : '.env: :value', { value: formatValue(name, defaults[name]) })}</span>
+                                <span>{t(usesEnvDefault ? '.env: :value' : 'Mặc định: :value', { value: formatValue(name, defaults[name]) })}</span>
                                 <button type="button" className="inline-flex items-center gap-1 text-link hover:underline" onClick={() => resetToDefault(name)}>
                                     <RotateCcwIcon className="size-3" aria-hidden />
-                                    {t(name === 'jpcert_tags' ? 'Dùng mặc định' : 'Dùng giá trị .env')}
+                                    {t(usesEnvDefault ? 'Dùng giá trị .env' : 'Dùng mặc định')}
                                 </button>
                             </>
                         )}
@@ -289,7 +292,28 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
     /** The first error of the items of a list, e.g. "digest_days.2". */
     const itemError = (name: SettingName) => Object.entries(form.errors as Record<string, string>).find(([key]) => key.startsWith(`${name}.`))?.[1];
 
-    const severityChoices = options.severities;
+    const severityField = (name: 'news_severities' | 'immediate_severities', choices: Option<string>[], help: string) => (
+        <Field label={labels[name]} error={form.errors[name] ?? itemError(name)} help={hint(name, help)}>
+            <div className="flex flex-wrap gap-x-5 gap-y-2.5" role="group" aria-label={labels[name]}>
+                {choices.map(({ value, label }) => (
+                    <label key={value} className="flex items-center gap-2 text-base">
+                        <Checkbox
+                            checked={form.data[name].includes(value)}
+                            onCheckedChange={(checked) =>
+                                form.setData(
+                                    name,
+                                    choices.map((choice) => choice.value).filter((choice) => (choice === value ? checked === true : form.data[name].includes(choice))),
+                                )
+                            }
+                        />
+                        {label}
+                    </label>
+                ))}
+            </div>
+        </Field>
+    );
+
+    const severityChoices = options.severities.filter(({ value }) => value !== 'unknown');
     const pendingTag = jpcertTag.trim();
     const canAddJpcertTag = pendingTag !== '' && form.data.jpcert_tags.length < 30 && !form.data.jpcert_tags.some((tag) => tag.toLowerCase() === pendingTag.toLowerCase());
     const addJpcertTag = () => {
@@ -335,6 +359,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
                         <FormFields>
                             <AdminWebhookField webhook="admin" label={labels.admin_webhook} data={webhooks.admin} emptyText={t('Chưa có webhook. Lỗi hệ thống sẽ không được báo.')} />
                             <AdminWebhookField webhook="news" label={labels.news_webhook} data={webhooks.news} emptyText={t('Chưa có webhook. Tin bảo mật được gửi về space sự cố hệ thống.')} />
+                            {severityField('news_severities', options.severities, t('Gửi tin bảo mật từ vendor và cập nhật bản vá ở các mức đã chọn. Bỏ chọn tất cả để tắt gửi.'))}
                             <FormFields columns={2}>{selectField('alert_locale', options.locales, t('Ngôn ngữ của mọi tin gửi lên Google Chat.'))}</FormFields>
                             <Field
                                 label={labels.scheduler_heartbeat_url}
@@ -420,26 +445,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
 
                     <FormSection title={t('Chính sách cảnh báo')} description={t('Mức độ nào được gửi ngay cho team, mức nào chỉ có trong bản tin ngày.')}>
                         <FormFields>
-                            <Field label={labels.immediate_severities} error={form.errors.immediate_severities} help={hint('immediate_severities', t('Các mức khác chỉ có trong bản tin ngày.'))}>
-                                <div className="flex flex-wrap gap-x-5 gap-y-2.5" role="group" aria-label={labels.immediate_severities}>
-                                    {severityChoices.map((severity) => (
-                                        <label key={severity.value} className="flex items-center gap-2 text-base">
-                                            <Checkbox
-                                                checked={form.data.immediate_severities.includes(severity.value)}
-                                                onCheckedChange={(checked) =>
-                                                    form.setData(
-                                                        'immediate_severities',
-                                                        severityChoices
-                                                            .map((choice) => choice.value)
-                                                            .filter((value) => (value === severity.value ? checked === true : form.data.immediate_severities.includes(value))),
-                                                    )
-                                                }
-                                            />
-                                            {severity.label}
-                                        </label>
-                                    ))}
-                                </div>
-                            </Field>
+                            {severityField('immediate_severities', severityChoices, t('Áp dụng cho cảnh báo gửi ngay đến team và project.'))}
                             <Field error={form.errors.immediate_dev_dependencies} help={hint('immediate_dev_dependencies', t('Mặc định lỗ hổng của dev dependency chỉ có trong bản tin ngày.'))}>
                                 <label className="flex items-center gap-2 text-base">
                                     <Checkbox checked={form.data.immediate_dev_dependencies} onCheckedChange={(checked) => form.setData('immediate_dev_dependencies', checked === true)} />

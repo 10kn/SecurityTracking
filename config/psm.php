@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\Severity;
+
 return [
 
     /*
@@ -27,8 +29,8 @@ return [
     | Handover 5.4 and 5.5. Findings whose severity is in `immediate_severities` are sent to the owning team right
     | away, one card per team and issue; every other finding only appears in the daily digest. `runtime_severity` is
     | the severity of each runtime rule. System errors (a source failing past its threshold, a message that could not
-    | be delivered) go to the admin space at `admin_webhook`. Every vendor security news item goes once to the space at
-    | `news_webhook`, whether or not a team runs its technology, or to the admin space when it is not set. Messages are
+    | be delivered) go to the admin space at `admin_webhook`. Vendor security news at `news_severities` goes to the
+    | space at `news_webhook`, or to the admin space when it is not set, even if no team runs the technology. Messages are
     | written in `locale`, whatever language the admin who triggered them uses.
     |
     | A service with at least `lockfile_summary_threshold` vulnerable packages (distinct advisories) to send in one
@@ -55,6 +57,7 @@ return [
     'alerts' => [
         'admin_webhook' => env('PSM_ADMIN_CHAT_WEBHOOK'),
         'news_webhook' => env('PSM_ADMIN_NEWS_WEBHOOK'),
+        'news_severities' => array_column(Severity::cases(), 'value'),
         'locale' => env('PSM_ALERT_LOCALE', env('APP_LOCALE', 'vi')),
         'immediate_severities' => array_values(array_filter(array_map('trim', explode(',', (string) env('PSM_IMMEDIATE_SEVERITIES', 'critical,high'))))),
         'runtime_severity' => [

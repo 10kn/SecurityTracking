@@ -30,6 +30,8 @@ class UpdateSystemSettingsRequest extends FormRequest
         $severities = [Severity::Critical->value, Severity::High->value, Severity::Medium->value, Severity::Low->value];
 
         return [
+            'news_severities' => ['sometimes', 'array', 'list'],
+            'news_severities.*' => [Rule::enum(Severity::class), 'distinct'],
             'alert_locale' => ['required', Rule::enum(Locale::class)],
             'scheduler_heartbeat_url' => ['nullable', 'string', 'max:2048', 'url', 'starts_with:https://'],
 
@@ -104,6 +106,8 @@ class UpdateSystemSettingsRequest extends FormRequest
     public function attributes(): array
     {
         return [
+            'news_severities' => __('Mức độ tin bảo mật gửi cho admin'),
+            'news_severities.*' => __('Mức độ'),
             'alert_locale' => __('Ngôn ngữ tin nhắn'),
             'scheduler_heartbeat_url' => __('URL heartbeat'),
             'digest_time' => __('Giờ gửi'),

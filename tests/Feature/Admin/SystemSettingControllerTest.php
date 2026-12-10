@@ -51,6 +51,7 @@ it('shows every setting with its .env default and nothing changed yet', function
             ->component('settings/edit')
             ->where('settings.digest_time', config('psm.digest.time'))
             ->where('defaults.digest_time', config('psm.digest.time'))
+            ->where('settings.news_severities', ['critical', 'high', 'medium', 'low', 'unknown'])
             ->where('settings.deadline_critical_days', config('psm.alerts.deadline_days.critical'))
             ->missing('settings.admin_webhook')
             ->where('changed', [])
@@ -92,6 +93,25 @@ it('writes the stored settings over config/psm.php when the application boots', 
     expect(config('psm.digest.time'))->toBe('06:00')
         ->and(config('psm.alerts.immediate_severities'))->toBe(['critical'])
         ->and(config('psm.alerts.immediate_dev_dependencies'))->toBeTrue();
+});
+
+it('saves the admin news severities independently from team alerts', function () {
+    actingAsAdmin();
+
+    put('/admin/settings', submittedSettings(['news_severities' => ['unknown', 'critical']]))
+        ->assertRedirect('/admin/settings')
+        ->assertInertiaFlash('toast.message', 'Đã lưu 1 cài đặt.');
+
+    expect(Setting::firstWhere('key', 'news_severities')->value)->toBe(['critical', 'unknown']);
+
+    get('/admin/settings')->assertInertia(fn (Assert $page) => $page
+        ->where('settings.news_severities', ['critical', 'unknown'])
+        ->where('settings.immediate_severities', app(SystemSettings::class)->defaults()['immediate_severities']));
+
+    put('/admin/settings', submittedSettings(['news_severities' => []]))
+        ->assertRedirect('/admin/settings');
+
+    expect(config('psm.alerts.news_severities'))->toBe([]);
 });
 
 it('removes a setting saved back to its .env value, so it follows the .env again', function () {
@@ -137,6 +157,7 @@ it('rejects invalid settings', function (array $changes, string $field) {
     'a weekly day that is not a digest day' => [['digest_days' => [1, 2], 'digest_weekly_day' => 3], 'digest_weekly_day'],
     'an unknown timezone' => [['digest_timezone' => 'Mars/Olympus'], 'digest_timezone'],
     'an unknown severity' => [['immediate_severities' => ['urgent']], 'immediate_severities.0'],
+    'an invalid admin news severity' => [['news_severities' => ['urgent']], 'news_severities.0'],
     'a deadline of zero days' => [['deadline_critical_days' => 0], 'deadline_critical_days'],
     'news kept shorter than it counts' => [['notice_relevant_days' => 30, 'notice_collect_days' => 10], 'notice_collect_days'],
     'an unknown classifier model' => [['classifier_model' => 'gpt-5'], 'classifier_model'],

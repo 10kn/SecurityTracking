@@ -16,10 +16,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Traits\Localizable;
 
 /**
- * Sends every vendor security news item that counts to the admin's security news space (`psm.alerts.news_webhook`,
- * the admin space when it is not set), whether or not a team runs its technology: the pre-notices
- * Advisory::alertable() keeps, so neither the history a feed lists on its first poll nor what the classifier
- * dismissed. Each one is sent once, oldest first, in one Google Chat thread per incident; a vendor editing it sends
+ * Sends eligible vendor security news to the admin's security news space (`psm.alerts.news_webhook`, the admin space
+ * when it is not set), whether or not a team runs its technology. The pre-notices must pass Advisory::alertable()
+ * and have a severity selected in `psm.alerts.news_severities`. Patch replies use the incident's severity.
+ * Each item is sent once, oldest first, in one Google Chat thread per incident; a vendor editing it sends
  * nothing new. A pre-notice of an incident merged into another goes to the thread of the one it was merged into.
  *
  * The card names the fixes the incident has (see Incident::confirmedPatches()) and records them on the incident
@@ -48,26 +48,31 @@ class SendSecurityNews
      */
     public function handle(): int
     {
-        if (ChatNotification::securityNewsWebhookUrl() === null) {
+        /** @var list<string> $severities */
+        $severities = config('psm.alerts.news_severities');
+
+        if ($severities === [] || ChatNotification::securityNewsWebhookUrl() === null) {
             return 0;
         }
 
         $this->assignNoticeToIncident->assignUnassigned();
 
         $news = Advisory::alertable()
+            ->whereIn('severity', $severities)
             ->whereNotNull('incident_id')
             ->whereNull('news_notification_id')
             ->orderBy('published_at')
             ->orderBy('id')
             ->get()
             ->reject(fn (Advisory $notice): bool => $this->isAwaitingClassifier($notice))
-            ->sum(fn (Advisory $notice): int => (int) $this->send($notice));
+            ->sum(fn (Advisory $notice): int => (int) $this->send($notice, $severities));
 
         $patches = Incident::current()
+            ->whereIn('severity', $severities)
             ->whereHas('notices', fn ($query) => $query->alertable()->whereNotNull('news_notification_id'))
             ->orderBy('id')
             ->get()
-            ->sum(fn (Incident $incident): int => (int) $this->sendPatches($incident));
+            ->sum(fn (Incident $incident): int => (int) $this->sendPatches($incident, $severities));
 
         return $news + $patches;
     }
@@ -87,19 +92,20 @@ class SendSecurityNews
         return $this->classifier->isEnabled() && $notice->classified_by === null && $notice->classification_failed_at === null && ! $notice->isCriticalBeyondWords();
     }
 
-    private function send(Advisory $notice): bool
+    /** @param list<string> $severities */
+    private function send(Advisory $notice, array $severities): bool
     {
-        return DB::transaction(function () use ($notice): bool {
+        return DB::transaction(function () use ($notice, $severities): bool {
             IncidentLock::take([$notice->technology]);
 
-            $notice = Advisory::whereKey($notice->id)->whereNull('news_notification_id')->lockForUpdate()->first();
+            $notice = Advisory::whereKey($notice->id)->whereIn('severity', $severities)->whereNull('news_notification_id')->lockForUpdate()->first();
             $incident = $notice?->incident()->lockForUpdate()->first();
 
             if ($incident === null) {
                 return false;
             }
 
-            $others = $incident->notices()->alertable()->whereKeyNot($notice->id)->orderBy('published_at')->orderBy('id')->get();
+            $others = $incident->notices()->alertable()->whereIn('severity', $severities)->whereKeyNot($notice->id)->orderBy('published_at')->orderBy('id')->get();
             $patches = $this->patchesOf($incident->confirmedPatches());
 
             $payload = $this->withLocale(config('psm.alerts.locale'), fn (): array => $this->cards->securityNews($incident, $notice, $others, $this->teamsRunning($incident->technology), $patches));
@@ -119,13 +125,15 @@ class SendSecurityNews
     /**
      * Replies "Đã có bản vá" in the incident's thread for the fixes it has that the news space was not told about: a
      * branch it was told no fix for, or a newer version of one. Each reply is queued once per incident and versions.
+     *
+     * @param  list<string>  $severities
      */
-    private function sendPatches(Incident $incident): bool
+    private function sendPatches(Incident $incident, array $severities): bool
     {
-        return DB::transaction(function () use ($incident): bool {
+        return DB::transaction(function () use ($incident, $severities): bool {
             IncidentLock::take([$incident->technology]);
 
-            $incident = Incident::current()->whereKey($incident->id)->lockForUpdate()->first();
+            $incident = Incident::current()->whereKey($incident->id)->whereIn('severity', $severities)->lockForUpdate()->first();
 
             if ($incident === null) {
                 return false;

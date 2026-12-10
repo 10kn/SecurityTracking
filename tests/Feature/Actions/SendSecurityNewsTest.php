@@ -60,6 +60,42 @@ it('sends security news to the admin space when it has no space of its own', fun
     expect(chatMessagesTo('ADMIN'))->toHaveCount(1);
 });
 
+it('filters admin news and related notices by the selected severities on the fallback webhook', function () {
+    fakeGoogleChat();
+    config([
+        'psm.alerts.news_webhook' => null,
+        'psm.alerts.news_severities' => ['critical'],
+        'psm.alerts.immediate_severities' => ['medium'],
+    ]);
+    $medium = Advisory::factory()->preNotice(Technology::Php)->create([
+        'incident_id' => $this->incident->id,
+        'severity' => Severity::Medium,
+        'title' => 'Medium announcement',
+    ]);
+    $low = Advisory::factory()->preNotice(Technology::Php)->create([
+        'incident_id' => $this->incident->id,
+        'severity' => Severity::Low,
+        'title' => 'Low announcement',
+    ]);
+
+    expect(app(SendSecurityNews::class)->handle())->toBe(1);
+
+    expect(chatJson(chatMessagesTo('ADMIN')->sole()))->toContain('Upcoming Critical PHP Security Release')
+        ->not->toContain('Medium announcement', 'Low announcement');
+    expect($medium->refresh()->news_notification_id)->toBeNull();
+    expect($low->refresh()->news_notification_id)->toBeNull();
+});
+
+it('queues no vendor news when every admin news severity is deselected', function () {
+    fakeGoogleChat();
+    config(['psm.alerts.news_severities' => []]);
+
+    expect(app(SendSecurityNews::class)->handle())->toBe(0);
+
+    expect(ChatNotification::count())->toBe(0);
+    expect(chatMessagesTo('NEWS'))->toBeEmpty();
+});
+
 it('queues nothing while neither space is configured, and sends the news once one is', function () {
     fakeGoogleChat();
     config(['psm.alerts.news_webhook' => null, 'psm.alerts.admin_webhook' => null]);
@@ -171,4 +207,21 @@ it('records the fixes of news sent before they were kept without telling them', 
     expect(app(SendSecurityNews::class)->handle())->toBe(0)
         ->and(chatMessagesTo('NEWS'))->toBeEmpty()
         ->and($this->incident->refresh()->news_patches)->toBe(['8.3' => '8.3.36']);
+});
+
+it('filters patch replies by the incident severity and sends the reply once that severity is selected again', function () {
+    fakeGoogleChat();
+    app(SendSecurityNews::class)->handle();
+
+    config(['psm.alerts.news_severities' => ['medium']]);
+    RuntimeRelease::factory()->security()->create(['branch' => '8.3', 'version' => '8.3.36']);
+    $this->preNotice->update(['patch_versions' => ['8.3.36']]);
+
+    expect(app(SendSecurityNews::class)->handle())->toBe(0);
+    expect($this->incident->refresh()->news_patches)->toBe([]);
+
+    config(['psm.alerts.news_severities' => ['critical']]);
+
+    expect(app(SendSecurityNews::class)->handle())->toBe(1);
+    expect(chatJson(chatMessagesTo('NEWS')->last()))->toContain('Đã có bản vá', '8.3.36');
 });

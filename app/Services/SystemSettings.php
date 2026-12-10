@@ -33,6 +33,7 @@ class SystemSettings
     public const array DEFINITIONS = [
         'admin_webhook' => ['alerts.admin_webhook', 'webhook'],
         'news_webhook' => ['alerts.news_webhook', 'webhook'],
+        'news_severities' => ['alerts.news_severities', 'severities'],
         'alert_locale' => ['alerts.locale', 'string'],
         'scheduler_heartbeat_url' => ['alerts.scheduler_heartbeat_url', 'nullable_string'],
 
