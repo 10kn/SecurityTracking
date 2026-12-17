@@ -11,6 +11,7 @@ use App\Models\ChatNotification;
 use App\Models\SourceHeartbeat;
 use App\Services\Notices\NoticeClassifier;
 use App\Support\LocalTime;
+use App\Support\NewsHours;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -58,7 +59,8 @@ class CheckSourceHeartbeats extends Command
      * Messages still waiting after `psm.alerts.stuck_after_minutes` mean the queue worker is down, so this alert does
      * not use the queue. It is sent once per stuck message that is the oldest one waiting, and tried again on every
      * check until it is delivered, even once the queue works again, also after it ran out of tries. These alerts are
-     * not queued, so they never count as stuck themselves.
+     * not queued, so they never count as stuck themselves. Security news held for the news hours (see NewsHours) is
+     * not stuck while they are closed, nor until `stuck_after_minutes` after they open.
      */
     private function checkStuckMessages(SendAdminAlert $sendAdminAlert): void
     {
@@ -76,6 +78,7 @@ class CheckSourceHeartbeats extends Command
             ->whereNull('failed_at')
             ->whereNotLike('dedupe_key', 'admin:queue-stuck:%')
             ->where('created_at', '<', now()->subMinutes(config('psm.alerts.stuck_after_minutes')))
+            ->when(NewsHours::heldWithin(config('psm.alerts.stuck_after_minutes')), fn ($query) => $query->whereNotIn('kind', NewsHours::KINDS))
             ->orderBy('id');
 
         $oldest = $stuck->first();

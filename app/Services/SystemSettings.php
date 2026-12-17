@@ -34,6 +34,10 @@ class SystemSettings
         'admin_webhook' => ['alerts.admin_webhook', 'webhook'],
         'news_webhook' => ['alerts.news_webhook', 'webhook'],
         'news_severities' => ['alerts.news_severities', 'severities'],
+        'news_hours_start' => ['alerts.news_hours.start', 'nullable_string'],
+        'news_hours_end' => ['alerts.news_hours.end', 'nullable_string'],
+        'news_hours_days' => ['alerts.news_hours.days', 'days'],
+        'news_hours_timezone' => ['alerts.news_hours.timezone', 'string'],
         'alert_locale' => ['alerts.locale', 'string'],
         'scheduler_heartbeat_url' => ['alerts.scheduler_heartbeat_url', 'nullable_string'],
 

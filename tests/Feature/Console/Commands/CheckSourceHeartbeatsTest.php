@@ -5,6 +5,7 @@ use App\Enums\Technology;
 use App\Models\Advisory;
 use App\Models\ChatNotification;
 use App\Models\SourceHeartbeat;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -60,6 +61,24 @@ it('tells the admin, without the queue, once about messages stuck in the queue',
     expect(chatJson(chatMessagesTo('ADMIN')->sole()))->toContain('Tin Google Chat bị kẹt trong hàng đợi', '2 tin chưa gửi được sau 30 phút.')
         ->and(ChatNotification::where('kind', ChatNotificationKind::AdminAlert)->sole()->sent_at)->not->toBeNull();
     Queue::assertNothingPushed();
+});
+
+it('does not count news held for the news hours as stuck until they have been open for a while', function () {
+    Queue::fake();
+    config(['psm.alerts.news_hours' => ['start' => '08:00', 'end' => '18:00', 'days' => [0, 1, 2, 3, 4, 5, 6], 'timezone' => 'Asia/Ho_Chi_Minh']]);
+    $this->travelTo(CarbonImmutable::parse('2026-10-21 23:00', 'Asia/Ho_Chi_Minh'));
+    ChatNotification::factory()->forAdmin()->create(['kind' => ChatNotificationKind::SecurityNews, 'created_at' => now()->subHours(3)]);
+
+    artisan('psm:check-sources')->assertSuccessful();
+    $this->travelTo(CarbonImmutable::parse('2026-10-22 08:10', 'Asia/Ho_Chi_Minh'));
+    artisan('psm:check-sources')->assertSuccessful();
+
+    expect(chatRequestsTo('ADMIN'))->toBeEmpty();
+
+    $this->travelTo(CarbonImmutable::parse('2026-10-22 08:31', 'Asia/Ho_Chi_Minh'));
+    artisan('psm:check-sources')->assertSuccessful();
+
+    expect(chatJson(chatMessagesTo('ADMIN')->sole()))->toContain('Tin Google Chat bị kẹt trong hàng đợi', '1 tin chưa gửi được sau 30 phút.');
 });
 
 it('tells the admin once per outage about a pre-notice the classifier keeps failing on', function () {

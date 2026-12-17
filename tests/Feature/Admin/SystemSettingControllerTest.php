@@ -114,6 +114,20 @@ it('saves the admin news severities independently from team alerts', function ()
     expect(config('psm.alerts.news_severities'))->toBe([]);
 });
 
+it('saves the hours the admin news space hears security news', function () {
+    actingAsAdmin();
+
+    put('/admin/settings', submittedSettings(['news_hours_start' => '08:00', 'news_hours_end' => '18:00', 'news_hours_days' => [5, 1, 2, 3, 4], 'news_hours_timezone' => 'Asia/Tokyo']))
+        ->assertRedirect('/admin/settings')
+        ->assertInertiaFlash('toast.message', 'Đã lưu 4 cài đặt.');
+
+    expect(config('psm.alerts.news_hours'))->toBe(['start' => '08:00', 'end' => '18:00', 'days' => [1, 2, 3, 4, 5], 'timezone' => 'Asia/Tokyo']);
+
+    put('/admin/settings', submittedSettings(['news_hours_start' => null, 'news_hours_end' => null]))->assertRedirect('/admin/settings');
+
+    expect(config('psm.alerts.news_hours'))->start->toBeNull()->end->toBeNull();
+});
+
 it('removes a setting saved back to its .env value, so it follows the .env again', function () {
     actingAsAdmin();
     put('/admin/settings', submittedSettings(['eol_warning_days' => 45]));
@@ -158,6 +172,10 @@ it('rejects invalid settings', function (array $changes, string $field) {
     'an unknown timezone' => [['digest_timezone' => 'Mars/Olympus'], 'digest_timezone'],
     'an unknown severity' => [['immediate_severities' => ['urgent']], 'immediate_severities.0'],
     'an invalid admin news severity' => [['news_severities' => ['urgent']], 'news_severities.0'],
+    'news hours without their end' => [['news_hours_start' => '08:00'], 'news_hours_end'],
+    'news hours that end when they start' => [['news_hours_start' => '08:00', 'news_hours_end' => '08:00'], 'news_hours_end'],
+    'no news day' => [['news_hours_days' => []], 'news_hours_days'],
+    'an unknown news timezone' => [['news_hours_timezone' => 'Mars/Olympus'], 'news_hours_timezone'],
     'a deadline of zero days' => [['deadline_critical_days' => 0], 'deadline_critical_days'],
     'news kept shorter than it counts' => [['notice_relevant_days' => 30, 'notice_collect_days' => 10], 'notice_collect_days'],
     'an unknown classifier model' => [['classifier_model' => 'gpt-5'], 'classifier_model'],

@@ -32,6 +32,11 @@ class UpdateSystemSettingsRequest extends FormRequest
         return [
             'news_severities' => ['sometimes', 'array', 'list'],
             'news_severities.*' => [Rule::enum(Severity::class), 'distinct'],
+            'news_hours_start' => ['nullable', 'date_format:H:i', 'required_with:news_hours_end'],
+            'news_hours_end' => ['nullable', 'date_format:H:i', 'required_with:news_hours_start', 'different:news_hours_start'],
+            'news_hours_days' => ['required', 'array', 'min:1'],
+            'news_hours_days.*' => ['integer', 'between:0,6', 'distinct'],
+            'news_hours_timezone' => ['required', 'timezone:all'],
             'alert_locale' => ['required', Rule::enum(Locale::class)],
             'scheduler_heartbeat_url' => ['nullable', 'string', 'max:2048', 'url', 'starts_with:https://'],
 
@@ -108,6 +113,11 @@ class UpdateSystemSettingsRequest extends FormRequest
         return [
             'news_severities' => __('Mức độ tin bảo mật gửi cho admin'),
             'news_severities.*' => __('Mức độ'),
+            'news_hours_start' => __('Giờ bắt đầu gửi tin bảo mật'),
+            'news_hours_end' => __('Giờ kết thúc gửi tin bảo mật'),
+            'news_hours_days' => __('Ngày gửi tin bảo mật'),
+            'news_hours_days.*' => __('Ngày gửi tin bảo mật'),
+            'news_hours_timezone' => __('Múi giờ gửi tin bảo mật'),
             'alert_locale' => __('Ngôn ngữ tin nhắn'),
             'scheduler_heartbeat_url' => __('URL heartbeat'),
             'digest_time' => __('Giờ gửi'),

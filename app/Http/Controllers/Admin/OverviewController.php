@@ -24,6 +24,7 @@ use App\Services\IncidentOverview;
 use App\Services\Packages\VulnerabilityMatcher;
 use App\Services\Repositories\RepositoryReader;
 use App\Support\LocalTime;
+use App\Support\NewsHours;
 use Carbon\CarbonInterface;
 use Carbon\CarbonInterval;
 use Closure;
@@ -149,14 +150,18 @@ class OverviewController extends Controller
      * counts when it failed for good or has waited longer than `stuck_after_minutes`, unless a later message to the
      * same destination was delivered since (the webhook works again; the failure was reported with its resend
      * command), or an admin's "Không" withholds it (see ChatNotification::isWithheldByAssessment()): it is not to be
-     * sent, so it is no delivery problem and offers no resend command. A destination without a webhook counts too.
+     * sent, so it is no delivery problem and offers no resend command. Security news held for the news hours does not
+     * count as waiting while they are closed, nor until `stuck_after_minutes` after they open (see NewsHours). A
+     * destination without a webhook counts too.
      *
      * @return array{destinations: list<array<string, mixed>>, hidden_count: int, last_sent: string|null}
      */
     private function delivery(): array
     {
         $undelivered = ChatNotification::whereNull('sent_at')
-            ->where(fn (Builder $query) => $query->whereNotNull('failed_at')->orWhere('created_at', '<', now()->subMinutes(config('psm.alerts.stuck_after_minutes'))))
+            ->where(fn (Builder $query) => $query->whereNotNull('failed_at')->orWhere(fn (Builder $query) => $query
+                ->where('created_at', '<', now()->subMinutes(config('psm.alerts.stuck_after_minutes')))
+                ->when(NewsHours::heldWithin(config('psm.alerts.stuck_after_minutes')), fn (Builder $query) => $query->whereNotIn('kind', NewsHours::KINDS))))
             ->whereNotExists(fn (QueryBuilder $query) => $query
                 ->from('chat_notifications as delivered')
                 ->whereRaw('delivered.team_id is not distinct from chat_notifications.team_id')

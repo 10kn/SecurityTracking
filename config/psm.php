@@ -33,6 +33,11 @@ return [
     | space at `news_webhook`, or to the admin space when it is not set, even if no team runs the technology. Messages are
     | written in `locale`, whatever language the admin who triggered them uses.
     |
+    | Security news (vendor news, its patch replies and JPCERT/CC news) goes out only within `news_hours`: from
+    | `start` to `end` (H:i, an `end` at or before `start` ends the next day) on `days` (0 = Sunday) in `timezone`.
+    | News queued outside them waits until they open (see App\Support\NewsHours). Without `start` and `end` it goes
+    | out all day. System alerts are never held.
+    |
     | A service with at least `lockfile_summary_threshold` vulnerable packages (distinct advisories) to send in one
     | run, e.g. a new service or a large lockfile change, gets one short card saying how many and the highest severity
     | instead of one card per advisory; CISA KEV ones still get their own card. 0 turns the summary off.
@@ -58,6 +63,12 @@ return [
         'admin_webhook' => env('PSM_ADMIN_CHAT_WEBHOOK'),
         'news_webhook' => env('PSM_ADMIN_NEWS_WEBHOOK'),
         'news_severities' => array_column(Severity::cases(), 'value'),
+        'news_hours' => [
+            'start' => env('PSM_NEWS_HOURS_START'),
+            'end' => env('PSM_NEWS_HOURS_END'),
+            'days' => array_map('intval', explode(',', (string) env('PSM_NEWS_HOURS_DAYS', '0,1,2,3,4,5,6'))),
+            'timezone' => env('PSM_NEWS_HOURS_TIMEZONE', 'Asia/Ho_Chi_Minh'),
+        ],
         'locale' => env('PSM_ALERT_LOCALE', env('APP_LOCALE', 'vi')),
         'immediate_severities' => array_values(array_filter(array_map('trim', explode(',', (string) env('PSM_IMMEDIATE_SEVERITIES', 'critical,high'))))),
         'runtime_severity' => [

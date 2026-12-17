@@ -18,6 +18,10 @@ import type { Option } from '@/types';
 
 interface SettingValues {
     news_severities: string[];
+    news_hours_start: string | null;
+    news_hours_end: string | null;
+    news_hours_days: number[];
+    news_hours_timezone: string;
     alert_locale: string;
     scheduler_heartbeat_url: string | null;
     digest_time: string;
@@ -115,6 +119,10 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
         admin_webhook: t('Webhook sự cố hệ thống'),
         news_webhook: t('Webhook tin bảo mật'),
         news_severities: t('Mức độ tin bảo mật gửi cho admin'),
+        news_hours_start: t('Giờ bắt đầu gửi tin bảo mật'),
+        news_hours_end: t('Giờ kết thúc gửi tin bảo mật'),
+        news_hours_days: t('Ngày gửi tin bảo mật'),
+        news_hours_timezone: t('Múi giờ gửi tin bảo mật'),
         alert_locale: t('Ngôn ngữ tin nhắn'),
         scheduler_heartbeat_url: t('URL heartbeat'),
         digest_time: t('Giờ gửi'),
@@ -163,7 +171,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
             return '—';
         }
 
-        if (name === 'digest_days') {
+        if (name === 'digest_days' || name === 'news_hours_days') {
             return WEEK.filter((day) => (value as number[]).includes(day)).map((day) => shortDayLabels[day]).join(', ');
         }
 
@@ -276,7 +284,21 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
         </Field>
     );
 
-    const timezoneField = (name: 'digest_timezone' | 'github_sync_timezone') => (
+    /** A time that may be left empty, e.g. no news hours. */
+    const optionalTimeField = (name: 'news_hours_start' | 'news_hours_end', help?: ReactNode) => (
+        <Field label={labels[name]} htmlFor={name} error={form.errors[name]} help={hint(name, help)}>
+            <Input
+                id={name}
+                type="time"
+                className="w-36"
+                value={form.data[name] ?? ''}
+                onChange={(event) => form.setData(name, event.target.value === '' ? null : event.target.value)}
+                aria-invalid={form.errors[name] !== undefined}
+            />
+        </Field>
+    );
+
+    const timezoneField = (name: 'digest_timezone' | 'github_sync_timezone' | 'news_hours_timezone') => (
         <Field label={labels[name]} htmlFor={name} required error={form.errors[name]} help={hint(name)}>
             <Combobox
                 id={name}
@@ -291,6 +313,24 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
 
     /** The first error of the items of a list, e.g. "digest_days.2". */
     const itemError = (name: SettingName) => Object.entries(form.errors as Record<string, string>).find(([key]) => key.startsWith(`${name}.`))?.[1];
+
+    const dayField = (name: 'digest_days' | 'news_hours_days', help?: ReactNode) => (
+        <Field label={labels[name]} required error={form.errors[name] ?? itemError(name)} help={hint(name, help)}>
+            <div className="flex flex-wrap gap-x-5 gap-y-2.5" role="group" aria-label={labels[name]}>
+                {WEEK.map((day) => (
+                    <label key={day} className="flex items-center gap-2 text-base">
+                        <Checkbox
+                            checked={form.data[name].includes(day)}
+                            onCheckedChange={(checked) =>
+                                form.setData(name, (checked === true ? [...form.data[name], day] : form.data[name].filter((selected) => selected !== day)).sort((a, b) => a - b))
+                            }
+                        />
+                        {dayLabels[day]}
+                    </label>
+                ))}
+            </div>
+        </Field>
+    );
 
     const severityField = (name: 'news_severities' | 'immediate_severities', choices: Option<string>[], help: string) => (
         <Field label={labels[name]} error={form.errors[name] ?? itemError(name)} help={hint(name, help)}>
@@ -360,6 +400,12 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
                             <AdminWebhookField webhook="admin" label={labels.admin_webhook} data={webhooks.admin} emptyText={t('Chưa có webhook. Lỗi hệ thống sẽ không được báo.')} />
                             <AdminWebhookField webhook="news" label={labels.news_webhook} data={webhooks.news} emptyText={t('Chưa có webhook. Tin bảo mật được gửi về space sự cố hệ thống.')} />
                             {severityField('news_severities', options.severities, t('Gửi tin bảo mật từ vendor và cập nhật bản vá ở các mức đã chọn. Bỏ chọn tất cả để tắt gửi.'))}
+                            <FormFields columns={2}>
+                                {optionalTimeField('news_hours_start', t('Tin bảo mật và tin JPCERT/CC ngoài khung giờ sẽ chờ tới giờ bắt đầu mới gửi. Để trống để gửi cả ngày.'))}
+                                {optionalTimeField('news_hours_end', t('Giờ kết thúc sớm hơn giờ bắt đầu nghĩa là sang ngày hôm sau.'))}
+                            </FormFields>
+                            {dayField('news_hours_days', t('Lỗi hệ thống luôn được gửi ngay, không theo khung giờ này.'))}
+                            <FormFields columns={2}>{timezoneField('news_hours_timezone')}</FormFields>
                             <FormFields columns={2}>{selectField('alert_locale', options.locales, t('Ngôn ngữ của mọi tin gửi lên Google Chat.'))}</FormFields>
                             <Field
                                 label={labels.scheduler_heartbeat_url}
@@ -386,24 +432,7 @@ export default function SettingsEdit({ settings, defaults, changed, webhooks, hi
                                 {timeField('digest_time')}
                                 {timezoneField('digest_timezone')}
                             </FormFields>
-                            <Field label={labels.digest_days} required error={form.errors.digest_days ?? itemError('digest_days')} help={hint('digest_days')}>
-                                <div className="flex flex-wrap gap-x-5 gap-y-2.5" role="group" aria-label={labels.digest_days}>
-                                    {WEEK.map((day) => (
-                                        <label key={day} className="flex items-center gap-2 text-base">
-                                            <Checkbox
-                                                checked={form.data.digest_days.includes(day)}
-                                                onCheckedChange={(checked) =>
-                                                    form.setData(
-                                                        'digest_days',
-                                                        (checked === true ? [...form.data.digest_days, day] : form.data.digest_days.filter((selected) => selected !== day)).sort((a, b) => a - b),
-                                                    )
-                                                }
-                                            />
-                                            {dayLabels[day]}
-                                        </label>
-                                    ))}
-                                </div>
-                            </Field>
+                            {dayField('digest_days')}
                             <FormFields columns={2}>
                                 {selectField(
                                     'digest_weekly_day',

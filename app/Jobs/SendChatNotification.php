@@ -11,6 +11,7 @@ use App\Models\IncidentTeam;
 use App\Models\Team;
 use App\Services\GoogleChatClient;
 use App\Support\IncidentLock;
+use App\Support\NewsHours;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Contracts\Cache\Lock;
@@ -35,6 +36,10 @@ use Throwable;
  * psm:resend-notification. Security news that cannot be delivered to its own space is reported to the admin space too.
  * An alert of an incident thread to a team an admin's "Không" still rules out is not sent, on any try: it ends failed
  * with that reason, without telling the admin space (see ChatNotification::isWithheldByAssessment()).
+ *
+ * Security news is sent only within `psm.alerts.news_hours` (see NewsHours). Queued outside them, it is queued again
+ * to run when they open, its retry deadline counted from then, without using a try. A job that cannot be queued
+ * again sends it right away.
  *
  * Messages to one space go one at a time, `psm.alerts.space_interval_seconds` apart, whatever their kind: a job that
  * would send too early, or while another message of the space is being sent, goes back to the queue without using a
@@ -74,11 +79,13 @@ class SendChatNotification implements ShouldQueue
 
     /**
      * A fixed deadline, set when the job is queued: waiting for its turn in the space does not count as a try, so the
-     * job can go back to the queue any number of times until then.
+     * job can go back to the queue any number of times until then. Security news counts from when the news hours open.
      */
     public function retryUntil(): DateTimeInterface
     {
-        return now()->addHours(config('psm.alerts.retry_hours'));
+        $start = NewsHours::applies($this->notification->kind) ? NewsHours::nextOpening(now()) : now();
+
+        return $start->addHours(config('psm.alerts.retry_hours'));
     }
 
     /**
@@ -100,6 +107,10 @@ class SendChatNotification implements ShouldQueue
         if ($notification->isWithheldByAssessment()) {
             $notification->withhold();
 
+            return;
+        }
+
+        if ($this->holdForNewsHours($notification)) {
             return;
         }
 
@@ -147,6 +158,27 @@ class SendChatNotification implements ShouldQueue
         }
 
         $this->markFailed($sendAdminAlert, __('Space Google Chat đang bận, chưa gửi được.'));
+    }
+
+    /**
+     * Security news outside the news hours waits for them in a new job, queued to run when they open, so its retry
+     * deadline starts then (see retryUntil()). A job that cannot be queued again sends it now.
+     */
+    private function holdForNewsHours(ChatNotification $notification): bool
+    {
+        if (! NewsHours::applies($notification->kind) || ! $this->canRelease()) {
+            return false;
+        }
+
+        $opensAt = NewsHours::nextOpening(now());
+
+        if ($opensAt->lte(now())) {
+            return false;
+        }
+
+        self::dispatch($notification)->delay($opensAt);
+
+        return true;
     }
 
     private function flushAfterUnlock(): void
